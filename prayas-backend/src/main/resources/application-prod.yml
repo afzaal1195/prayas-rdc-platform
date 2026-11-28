@@ -1,0 +1,34 @@
+# Used with: SPRING_PROFILES_ACTIVE=prod   (never together with "local")
+# Required environment variables: DB_PASSWORD, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET,
+# HCAPTCHA_SECRET, FRONTEND_ORIGIN (https://...).
+
+server:
+  servlet:
+    session:
+      cookie:
+        secure: true        # session cookie only over HTTPS
+        http-only: true
+        same-site: lax      # not sent on cross-site POSTs
+  # Only correct when a reverse proxy in front terminates TLS and sets X-Forwarded-* itself.
+  forward-headers-strategy: native
+  error:
+    include-message: never
+    include-stacktrace: never
+    include-binding-errors: never
+
+prayas:
+  rate-limit:
+    # true ONLY if your proxy overwrites X-Forwarded-For; otherwise leave false.
+    trust-forwarded-for: false
+
+# API docs list every endpoint: keep them off in production.
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+
+logging:
+  level:
+    root: INFO
+    com.prayas.platform: INFO

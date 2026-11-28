@@ -43,11 +43,11 @@ public class PublicTourRequestController {
     // Only one of grades/courses is populated, matching whichever
     // institutionType the request was originally submitted as -- the
     // total student count is derived from these, same as a fresh submission.
-    public record HeadcountUpdate(@Valid List<TourRequestCreate.GradeCount> grades,
-                                   @Valid List<TourRequestCreate.CourseCount> courses,
-                                   @Min(0) int teacherCount,
+    public record HeadcountUpdate(@Valid @Size(max = 12) List<TourRequestCreate.GradeCount> grades,
+                                   @Valid @Size(max = 30) List<TourRequestCreate.CourseCount> courses,
+                                   @Min(0) @jakarta.validation.constraints.Max(100) int teacherCount,
                                    boolean lunchRequired,
-                                   Integer mealCount) {
+                                   @jakarta.validation.constraints.Max(1000) Integer mealCount) {
     }
 
     @PostMapping("/tour-requests/{token}/headcount")

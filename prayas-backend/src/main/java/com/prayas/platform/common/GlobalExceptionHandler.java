@@ -21,9 +21,26 @@ public class GlobalExceptionHandler {
 
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
+    /**
+     * Messages written in this application's own code ("You can't delete your own account.")
+     * are meant for people and are passed on. The same exception types thrown from a library
+     * or the JDK can carry internal details (class names, SQL, enum lists), so those get a
+     * generic message instead and the real one goes to the log.
+     */
+    static String clientMessage(RuntimeException e, String fallback) {
+        StackTraceElement[] trace = e.getStackTrace();
+        boolean ours = trace.length > 0 && trace[0].getClassName().startsWith("com.prayas.")
+                && e.getMessage() != null;
+        if (!ours) {
+            log.warn("Hid the message of a non-application {}: {}", e.getClass().getSimpleName(), e.getMessage());
+        }
+        return ours ? e.getMessage() : fallback;
+    }
+
     @ExceptionHandler(NoSuchElementException.class)
     public ProblemDetail notFound(NoSuchElementException e) {
-        return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, e.getMessage());
+        return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND,
+                clientMessage(e, "That item was not found."));
     }
 
     @ExceptionHandler(DailyCapExceededException.class)
@@ -39,12 +56,14 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(IllegalStateException.class)
     public ProblemDetail conflict(IllegalStateException e) {
-        return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, e.getMessage());
+        return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,
+                clientMessage(e, "That can't be done right now."));
     }
 
     @ExceptionHandler(IllegalArgumentException.class)
     public ProblemDetail badRequest(IllegalArgumentException e) {
-        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, e.getMessage());
+        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST,
+                clientMessage(e, "That request isn't valid."));
     }
 
     /** A database rule (a foreign key or unique constraint) refused the change -- a conflict, not a server fault. */

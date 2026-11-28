@@ -23,11 +23,18 @@ class AdminVenueServiceTest {
     private TourInterestRepository tourInterests;
     private AdminVenueService service;
 
+    private com.prayas.platform.user.AppUser actor() {
+        com.prayas.platform.user.AppUser a = new com.prayas.platform.user.AppUser("a@iith.ac.in", "Actor");
+        org.springframework.test.util.ReflectionTestUtils.setField(a, "id", 1L);
+        return a;
+    }
+
     @BeforeEach
     void setUp() {
         venues = mock(VenueRepository.class);
         tourInterests = mock(TourInterestRepository.class);
-        service = new AdminVenueService(venues, mock(AuthorityContactRepository.class), tourInterests);
+        service = new AdminVenueService(venues, mock(AuthorityContactRepository.class), tourInterests,
+                mock(com.prayas.platform.audit.AuditLogRepository.class));
     }
 
     @Test
@@ -36,7 +43,7 @@ class AdminVenueServiceTest {
         when(venues.findById(7L)).thenReturn(Optional.of(venue));
         when(tourInterests.countUsesOfVenue(7L)).thenReturn(2L);
 
-        assertThatThrownBy(() -> service.delete(7L))
+        assertThatThrownBy(() -> service.delete(7L, actor()))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("CSE Lab")
                 .hasMessageContaining("2 tour requests")
@@ -50,7 +57,7 @@ class AdminVenueServiceTest {
         when(venues.findById(8L)).thenReturn(Optional.of(venue));
         when(tourInterests.countUsesOfVenue(8L)).thenReturn(0L);
 
-        service.delete(8L);
+        service.delete(8L, actor());
 
         verify(venues).delete(venue);
     }

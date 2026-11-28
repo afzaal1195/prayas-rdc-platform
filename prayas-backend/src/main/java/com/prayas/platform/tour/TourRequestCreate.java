@@ -16,11 +16,11 @@ public record TourRequestCreate(
         // Only meaningful when institutionType == SCHOOL; validated conditionally
         // in PublicTourRequestService (must be non-empty there, optional here
         // since a single DTO covers both institution types).
-        @Valid List<GradeCount> grades,
+        @Valid @Size(max = 12) List<GradeCount> grades,
         // Only meaningful when institutionType == COLLEGE; same conditional rule.
-        @Valid List<CourseCount> courses,
+        @Valid @Size(max = 30) List<CourseCount> courses,
         @Valid @NotEmpty @Size(max = 20) List<TeacherInfo> teachers,
-        @NotEmpty List<Long> venueIds,
+        @NotEmpty @Size(max = 40) List<Long> venueIds,
         @Size(max = 2000) String interestNotes,
         @Valid @NotNull LunchInfo lunch,
         @Size(max = 30) String vehicleNumber,
@@ -41,7 +41,7 @@ public record TourRequestCreate(
             @NotBlank @Size(max = 150) @Pattern(regexp = "^[A-Za-z .'-]+$",
                     message = "Name may only contain letters, spaces, and . ' -") String name,
             @NotBlank @Pattern(regexp = "^[0-9+ -]{7,20}$") String phone,
-            @NotBlank @Email String email
+            @NotBlank @Email @Size(max = 255) String email
     ) {
     }
 
@@ -76,7 +76,7 @@ public record TourRequestCreate(
      */
     public record LunchInfo(
             boolean required,
-            @Min(1) Integer count
+            @Min(1) @Max(1000) Integer count
     ) {
     }
 }

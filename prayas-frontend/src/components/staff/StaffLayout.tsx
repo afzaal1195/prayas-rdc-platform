@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { stopActing } from '../../api/adminApi';
+import { logout } from '../../api/staffApi';
 import type { Me } from '../../api/types';
 import { DOMAIN_ROLE_LABELS, GLOBAL_ROLE_LABELS } from '../../lib/roleLabels';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
@@ -31,6 +32,14 @@ export function StaffLayout({ me, active, title, children }: Props) {
   useDocumentTitle(title);
   const showDevSwitch = me.devTools && (me.canAdmin || me.actingAs !== null);
 
+  const logOut = async () => {
+    try {
+      await logout();
+    } finally {
+      window.location.href = '/staff';
+    }
+  };
+
   const stopTesting = async () => {
     try {
       await stopActing();
@@ -43,7 +52,7 @@ export function StaffLayout({ me, active, title, children }: Props) {
     <div className="page page-staff">
       <StaffHeader title={title}>
         <div className="header-user">
-          <button type="button" className="header-logout" onClick={() => (window.location.href = '/logout')}>
+          <button type="button" className="header-logout" onClick={logOut}>
             Log out
           </button>
           <span className="who">

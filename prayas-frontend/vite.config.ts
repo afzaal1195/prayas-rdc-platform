@@ -1,11 +1,56 @@
 import react from '@vitejs/plugin-react'
-import { defineConfig } from 'vite'
+import { defineConfig, loadEnv } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
+import type { Plugin } from 'vite'
+
+// Content-Security-Policy for the BUILT app (not `npm run dev`, whose hot-reload needs inline
+// scripts). It is a <meta> tag so it works on any static host; a host that can send real
+// headers should send the same policy plus `frame-ancestors 'none'`, which a <meta> tag cannot do.
+// If the CAPTCHA widget (hCaptcha) is added later, allow https://hcaptcha.com and
+// https://*.hcaptcha.com in script-src, frame-src, style-src and connect-src.
+function cspPlugin(apiBase: string): Plugin {
+  const policy = [
+    "default-src 'self'",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+    "font-src 'self' https://fonts.gstatic.com",
+    "img-src 'self' data:",
+    `connect-src 'self' ${apiBase}`.trim(),
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+  ].join('; ');
+  return {
+    name: 'prayas-csp',
+    apply: 'build',
+    transformIndexHtml(html) {
+      return html.replace(
+        '<head>',
+        `<head>\n    <meta http-equiv="Content-Security-Policy" content="${policy}" />`,
+      );
+    },
+  };
+}
+
+const proxy = {
+  // Proxying keeps the frontend and backend on the same origin during
+  // dev (both look like localhost:5173 to the browser), so the staff
+  // session cookie is same-site -- avoids the SameSite/Secure
+  // cross-origin cookie fragility that comes with calling a genuinely
+  // different origin (localhost:8080) directly.
+  '/api': { target: 'http://localhost:8080', changeOrigin: true },
+  '/oauth2': { target: 'http://localhost:8080', changeOrigin: true },
+  '/login': { target: 'http://localhost:8080', changeOrigin: true },
+  '/logout': { target: 'http://localhost:8080', changeOrigin: true },
+};
 
 // https://vite.dev/config/
-export default defineConfig({
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, process.cwd(), 'VITE_');
+  return {
   plugins: [
     react(),
+    cspPlugin(env.VITE_API_BASE_URL ?? ''),
     VitePWA({
       // Updates the cached app silently in the background on the next
       // visit, rather than interrupting the person with a "reload?"
@@ -53,17 +98,7 @@ export default defineConfig({
       },
     }),
   ],
-  server: {
-    proxy: {
-      // Proxying keeps the frontend and backend on the same origin during
-      // dev (both look like localhost:5173 to the browser), so the staff
-      // session cookie is same-site -- avoids the SameSite/Secure
-      // cross-origin cookie fragility that comes with calling a genuinely
-      // different origin (localhost:8080) directly.
-      '/api': { target: 'http://localhost:8080', changeOrigin: true },
-      '/oauth2': { target: 'http://localhost:8080', changeOrigin: true },
-      '/login': { target: 'http://localhost:8080', changeOrigin: true },
-      '/logout': { target: 'http://localhost:8080', changeOrigin: true },
-    },
-  },
+  server: { proxy },
+  preview: { proxy },
+  };
 })

@@ -1,4 +1,9 @@
 import { apiClient } from './client';
+
+/** Log out is a POST (with the CSRF token axios adds); the server answers 204. */
+export async function logout(): Promise<void> {
+  await apiClient.post('/logout');
+}
 import type {
   Me,
   ProgrammeSummary,

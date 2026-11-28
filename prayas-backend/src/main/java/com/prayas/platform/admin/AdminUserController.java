@@ -9,7 +9,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
-/** Lead / Faculty In-charge only -- see AccessService.canAdmin. */
+/** Lead / Faculty In-charge only -- see AccessService.canAdmin. Only Faculty may touch Faculty accounts. */
 @RestController
 @RequestMapping("/api/v1/admin")
 @PreAuthorize("@access.canAdmin()")
@@ -32,8 +32,8 @@ public class AdminUserController {
     }
 
     @PostMapping("/users")
-    public AdminUserView create(@Valid @RequestBody AdminUserRequest request) {
-        return service.create(request);
+    public AdminUserView create(@Valid @RequestBody AdminUserRequest request, @CurrentUser AppUser actor) {
+        return service.create(request, actor);
     }
 
     @DeleteMapping("/users/{id}")

@@ -371,6 +371,10 @@ public class PublicTourRequestService {
                 .orElseThrow(() -> new NoSuchElementException("No tour request for this link"));
         Programme programme = details.getProgramme();
 
+        if (programme.getStatus() == ProgrammeStatus.REJECTED || programme.getStatus().isFinal()) {
+            throw new IllegalStateException("This request is closed, so its headcount can no longer be changed.");
+        }
+
         LocalDate freezeDate = programme.getVisitDate().minusDays(props.getHeadcountFreezeDays());
         if (!LocalDate.now().isBefore(freezeDate)) {
             throw new AccessDeniedException(
@@ -498,6 +502,8 @@ public class PublicTourRequestService {
     }
 
     private TourRequestCreated fakeSuccessForBots() {
-        return new TourRequestCreated(0L, tokenGenerator.generate().rawToken(), ProgrammeStatus.UNDER_REVIEW);
+        // A plausible-looking id, not 0, so a bot cannot tell it was caught by the honeypot.
+        long fakeId = java.util.concurrent.ThreadLocalRandom.current().nextLong(1_000, 100_000);
+        return new TourRequestCreated(fakeId, tokenGenerator.generate().rawToken(), ProgrammeStatus.UNDER_REVIEW);
     }
 }

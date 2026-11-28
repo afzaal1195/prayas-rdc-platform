@@ -137,16 +137,17 @@ public class TourDecisionService {
      * Since only the link's hash is ever stored (see TrackingTokenGenerator),
      * the original lost link can never be recovered -- this replaces it
      * with a new one instead, which invalidates the old one if it still
-     * existed. Any logged-in, recognized staff member may do this (not
-     * gated behind canDecide -- it's a low-risk convenience action, not a
-     * decision).
+     * existed. Gated by AccessService.canIssueTrackingLink and written to the
+     * audit log (the new link lets its holder act as the school).
      */
     @Transactional
-    public String regenerateTrackingLink(Long programmeId) {
+    public String regenerateTrackingLink(Long programmeId, AppUser actor) {
         CampusTourDetails details = tourDetailsRepository.findByProgrammeId(programmeId)
                 .orElseThrow(() -> new NoSuchElementException("No details found for programme " + programmeId));
         TrackingTokenGenerator.TokenPair token = tokenGenerator.generate();
         details.regenerateTrackingTokenHash(token.hash());
+        auditLogRepository.save(AuditLog.byUser(actor.getId(), "TRACKING_LINK_REGENERATED", "Programme",
+                programmeId, java.util.Map.of()));
         return token.rawToken();
     }
 

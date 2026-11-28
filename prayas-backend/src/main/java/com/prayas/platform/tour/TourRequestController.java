@@ -73,14 +73,14 @@ public class TourRequestController {
         return decisionService.detail(id);
     }
 
-    // Anyone who can see the request may issue a fresh link for a school that
-    // lost theirs -- see TourDecisionService.regenerateTrackingLink for why
-    // the old one can never simply be looked back up.
+    // Lead, Faculty In-charge and Campus Tour heads/coordinators may issue a fresh link
+    // for a school that lost theirs (see TourDecisionService.regenerateTrackingLink for
+    // why the old one can never be looked back up). Every use is audit-logged.
     @PostMapping("/{id}/tracking-link")
-    @PreAuthorize("@access.canViewTourRequests()")
+    @PreAuthorize("@access.canIssueTrackingLink()")
     public Map<String, String> regenerateTrackingLink(@PathVariable Long id,
-                                                        @CurrentUser AppUser ignoredButRequiresLogin) {
-        String rawToken = decisionService.regenerateTrackingLink(id);
+                                                        @CurrentUser AppUser actor) {
+        String rawToken = decisionService.regenerateTrackingLink(id, actor);
         return Map.of("trackingToken", rawToken);
     }
 }

@@ -171,7 +171,7 @@ GRANT ALL ON SCHEMA public TO prayas;
 
 | Variable | Purpose |
 | --- | --- |
-| `DB_PASSWORD` | Database password. Defaults to `changeme` for local use. |
+| `DB_PASSWORD` | Database password. Defaults to `changeme` only under the `local` profile; with any other profile (and for `mvn test`) it must be set, e.g. `$env:DB_PASSWORD = "changeme"` in PowerShell. |
 | `GOOGLE_CLIENT_ID` | Google OAuth client ID, needed for staff sign-in. |
 | `GOOGLE_CLIENT_SECRET` | Google OAuth client secret. |
 
@@ -228,7 +228,6 @@ Planned next: photo check-ins by volunteers during a tour, uploading proof as a 
 
 These are open items to close before deployment:
 
-- CSRF protection is currently switched off for the API during local development and needs to be restored for the browser-based staff pages.
 - The CAPTCHA widget is not wired into the public form yet; the local profile uses a stub verifier.
 - Lead and Faculty in-charge currently have identical access.
 - Tours approved before the approval steps existed have none. Only tours approved from now on get venue and lunch steps.

@@ -19,7 +19,11 @@ public interface RequirementRepository extends JpaRepository<Requirement, Long> 
     @Query("select r from Requirement r join fetch r.domain where r.programme.id in :programmeIds")
     List<Requirement> findByProgrammeIds(@Param("programmeIds") java.util.Collection<Long> programmeIds);
 
-    List<Requirement> findByDomainId(Long domainId);
+    /** A domain's tasks, with the domain loaded (open-in-view is off, so lazy reads fail after the query). */
+    @Query("select r from Requirement r join fetch r.domain where r.domain.id = :domainId")
+    List<Requirement> findByDomainId(@Param("domainId") Long domainId);
 
-    List<Requirement> findByDomainIdAndStatus(Long domainId, RequirementStatus status);
+    @Query("select r from Requirement r join fetch r.domain where r.domain.id = :domainId and r.status = :status")
+    List<Requirement> findByDomainIdAndStatus(@Param("domainId") Long domainId,
+                                              @Param("status") RequirementStatus status);
 }

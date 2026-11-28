@@ -5,6 +5,7 @@ import com.prayas.platform.auth.CurrentUser;
 import com.prayas.platform.user.AppUser;
 import jakarta.validation.Valid;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -23,11 +24,11 @@ public class RequirementController {
         this.accessService = accessService;
     }
 
-    // Read access isn't domain-restricted here: the frontend only ever asks
-    // for a domain the logged-in user actually belongs to, and there's
-    // nothing sensitive enough in a requirement row to need a server-side
-    // block on top of that. Tighten this if that assumption stops holding.
+    // Read access is limited to Lead / Faculty In-charge and members of the
+    // requested domain (AccessService.canViewDomain), so one domain cannot
+    // read another's tasks by changing domainId.
     @GetMapping
+    @PreAuthorize("@access.canViewDomain(#domainId)")
     public List<RequirementView> list(@RequestParam Long domainId,
                                        @RequestParam(required = false) RequirementStatus status) {
         List<Requirement> requirements = status != null

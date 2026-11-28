@@ -1,5 +1,7 @@
 package com.prayas.platform.admin;
 
+import com.prayas.platform.auth.CurrentUser;
+import com.prayas.platform.user.AppUser;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -25,18 +27,19 @@ public class AdminVenueController {
     }
 
     @PostMapping
-    public AdminVenueView create(@Valid @RequestBody AdminVenueRequest request) {
-        return service.create(request);
+    public AdminVenueView create(@Valid @RequestBody AdminVenueRequest request, @CurrentUser AppUser actor) {
+        return service.create(request, actor);
     }
 
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void delete(@PathVariable Long id) {
-        service.delete(id);
+    public void delete(@PathVariable Long id, @CurrentUser AppUser actor) {
+        service.delete(id, actor);
     }
 
     @PutMapping("/{id}")
-    public AdminVenueView update(@PathVariable Long id, @Valid @RequestBody AdminVenueRequest request) {
-        return service.update(id, request);
+    public AdminVenueView update(@PathVariable Long id, @Valid @RequestBody AdminVenueRequest request,
+                                 @CurrentUser AppUser actor) {
+        return service.update(id, request, actor);
     }
 }

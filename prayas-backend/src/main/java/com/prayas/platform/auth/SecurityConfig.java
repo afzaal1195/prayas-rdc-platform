@@ -6,6 +6,12 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import com.prayas.platform.user.AppUser;
+import com.prayas.platform.user.AppUserRepository;
+import org.springframework.security.authorization.AuthorizationDecision;
+import org.springframework.security.authorization.AuthorizationManager;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.web.access.intercept.RequestAuthorizationContext;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
@@ -20,11 +26,18 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.security.web.context.SecurityContextHolderFilter;
 import org.springframework.security.web.util.matcher.AntPathRequestMatcher;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.web.authentication.logout.HttpStatusReturningLogoutSuccessHandler;
+import org.springframework.security.web.authentication.www.BasicAuthenticationFilter;
+import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.security.web.csrf.CsrfException;
+import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 import java.util.List;
+import java.util.function.Supplier;
 
 /**
  * Two audiences, two trust levels:
@@ -42,13 +55,19 @@ import java.util.List;
 public class SecurityConfig {
 
     private final EmailDomainPolicy emailDomainPolicy;
+    private final AppUserRepository appUserRepository;
 
-    public SecurityConfig(EmailDomainPolicy emailDomainPolicy) {
+    public SecurityConfig(EmailDomainPolicy emailDomainPolicy, AppUserRepository appUserRepository) {
         this.emailDomainPolicy = emailDomainPolicy;
+        this.appUserRepository = appUserRepository;
     }
 
     @Value("${prayas.auth.allowed-email-domain}")
     private String allowedEmailDomain;
+
+    /** Turn off only if the institute's Google accounts don't carry the Workspace "hd" claim. */
+    @Value("${prayas.auth.require-hosted-domain:true}")
+    private boolean requireHostedDomain;
 
     @Value("${prayas.frontend.origin}")
     private String frontendOrigin;
@@ -59,13 +78,30 @@ public class SecurityConfig {
                                             ObjectProvider<DevActAsFilter> devActAsFilter)
             throws Exception {
         http
+            // Referrer-Policy on every response (Spring Security sends none by default).
+            .headers(headers -> headers.referrerPolicy(referrer -> referrer.policy(
+                    org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter
+                            .ReferrerPolicy.NO_REFERRER)))
             .cors(cors -> cors.configurationSource(corsConfigurationSource()))
-            .csrf(csrf -> csrf.ignoringRequestMatchers("/api/v1/**"))
+            // CSRF is ON for every staff request (anything that changes data
+            // needs the X-XSRF-TOKEN header). Only the anonymous public form is
+            // exempt: it has no session to hijack. The token lives in a cookie
+            // the React app can read (axios copies it into the header for us).
+            .csrf(csrf -> csrf
+                    .csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse())
+                    .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler())
+                    .ignoringRequestMatchers("/api/v1/public/**"))
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers("/api/v1/public/**", "/actuator/health", "/error").permitAll()
+                // A Google account on the institute domain is NOT enough: the whole
+                // staff API (and the API docs) also needs an active app_user row.
+                .requestMatchers("/api/v1/**", "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html")
+                    .access(activeStaffOnly())
                 .anyRequest().authenticated())
-            .exceptionHandling(ex -> ex.defaultAuthenticationEntryPointFor(
-                    apiUnauthorizedEntryPoint(), new AntPathRequestMatcher("/api/v1/**")))
+            .exceptionHandling(ex -> ex
+                    .defaultAuthenticationEntryPointFor(
+                            apiUnauthorizedEntryPoint(), new AntPathRequestMatcher("/api/v1/**"))
+                    .accessDeniedHandler(jsonAccessDeniedHandler()))
             .oauth2Login(oauth2 -> oauth2
                 .authorizationEndpoint(endpoint -> endpoint
                         .authorizationRequestResolver(accountPickerResolver(clientRegistrationRepository)))
@@ -77,19 +113,48 @@ public class SecurityConfig {
                 .failureUrl(frontendOrigin + "/staff?error=access_denied")
                 .userInfoEndpoint(userInfo -> userInfo.userService(domainRestrictedUserService())))
             .logout(logout -> logout
-                // A plain <a href="/logout"> link sends a GET; Spring's
-                // default only matches POST. GET is a "safe" method that
-                // CSRF protection never applies to anyway, so this doesn't
-                // need adding to the CSRF-ignore list.
-                .logoutRequestMatcher(new AntPathRequestMatcher("/logout", "GET"))
-                .logoutSuccessUrl(frontendOrigin + "/staff")
+                // Log out is a POST (default) so another website cannot log
+                // someone out with a plain link or image. The React app calls it
+                // with the CSRF token and then navigates itself, so the server
+                // just answers 204 instead of redirecting.
+                .logoutSuccessHandler(new HttpStatusReturningLogoutSuccessHandler(HttpStatus.NO_CONTENT))
                 // Also forget any local "test as" choice, so it can't silently
                 // re-apply at the next sign-in. (A no-op cookie name everywhere else.)
                 .deleteCookies(DevActAsFilter.COOKIE_NAME))
-            .addFilterBefore(rateLimitFilter, UsernamePasswordAuthenticationFilter.class);
+            .addFilterBefore(rateLimitFilter, UsernamePasswordAuthenticationFilter.class)
+            // Spring only writes the CSRF cookie when something asks for the
+            // token; this makes sure every response carries it.
+            .addFilterAfter(new CsrfCookieFilter(), BasicAuthenticationFilter.class);
         // Only present under the "local" profile -- a no-op everywhere else.
         devActAsFilter.ifAvailable(filter -> http.addFilterAfter(filter, SecurityContextHolderFilter.class));
         return http.build();
+    }
+
+    /** True only for a signed-in Google user whose email has an ACTIVE app_user row. */
+    private AuthorizationManager<RequestAuthorizationContext> activeStaffOnly() {
+        return (Supplier<Authentication> authentication, RequestAuthorizationContext context) -> {
+            Authentication auth = authentication.get();
+            boolean allowed = false;
+            if (auth != null && auth.isAuthenticated() && auth.getPrincipal() instanceof OAuth2User user) {
+                String email = user.getAttribute("email");
+                allowed = email != null && appUserRepository.findByEmailIgnoreCase(email)
+                        .filter(AppUser::isActive)
+                        .isPresent();
+            }
+            return new AuthorizationDecision(allowed);
+        };
+    }
+
+    /** A clean JSON 403 (the frontend shows "detail") instead of Spring's empty default. */
+    private org.springframework.security.web.access.AccessDeniedHandler jsonAccessDeniedHandler() {
+        return (request, response, accessDeniedException) -> {
+            response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+            response.setContentType("application/json");
+            String detail = accessDeniedException instanceof CsrfException
+                    ? "Your session check failed. Reload the page and try again."
+                    : "This account is not set up for PRAYAS staff access. Ask an admin to add it.";
+            response.getWriter().write("{\"detail\":\"" + detail + "\"}");
+        };
     }
 
     /**
@@ -154,8 +219,7 @@ public class SecurityConfig {
             @Override
             public OAuth2User loadUser(OAuth2UserRequest request) {
                 OAuth2User user = delegate.loadUser(request);
-                String email = user.getAttribute("email");
-                if (email == null || !emailDomainPolicy.isAllowed(email)) {
+                if (!emailDomainPolicy.isTrustedGoogleAccount(user.getAttributes(), requireHostedDomain)) {
                     throw new OAuth2AuthenticationException(
                             "Only @" + allowedEmailDomain + " accounts may sign in");
                 }
@@ -167,8 +231,12 @@ public class SecurityConfig {
     @Value("${prayas.tour.rate-limit-per-hour:5}")
     private int rateLimitPerHour;
 
+    /** Set to true ONLY behind a proxy that overwrites X-Forwarded-For (see application-prod.yml). */
+    @Value("${prayas.rate-limit.trust-forwarded-for:false}")
+    private boolean trustForwardedFor;
+
     @Bean
     public PublicSubmitRateLimitFilter publicSubmitRateLimitFilter() {
-        return new PublicSubmitRateLimitFilter(rateLimitPerHour);
+        return new PublicSubmitRateLimitFilter(rateLimitPerHour, trustForwardedFor);
     }
 }

@@ -1,5 +1,6 @@
 package com.prayas.platform.admin;
 
+import com.prayas.platform.audit.AuditLogRepository;
 import com.prayas.platform.auth.EmailDomainPolicy;
 import com.prayas.platform.domain.DomainMembershipRepository;
 import com.prayas.platform.domain.DomainRepository;
@@ -39,7 +40,8 @@ class AdminUserServiceTest {
         users = mock(AppUserRepository.class);
         domains = mock(DomainRepository.class);
         memberships = mock(DomainMembershipRepository.class);
-        service = new AdminUserService(users, domains, memberships, new EmailDomainPolicy("iith.ac.in"));
+        service = new AdminUserService(users, domains, memberships, new EmailDomainPolicy("iith.ac.in"),
+                mock(AuditLogRepository.class));
     }
 
     private AppUser existingUser(long id, String email, GlobalRole role) {
@@ -47,6 +49,14 @@ class AdminUserServiceTest {
         user.setGlobalRole(role);
         ReflectionTestUtils.setField(user, "id", id);
         return user;
+    }
+
+    private AppUser facultyActor() {
+        return existingUser(100L, "faculty@iith.ac.in", GlobalRole.FACULTY_INCHARGE);
+    }
+
+    private AppUser leadActor() {
+        return existingUser(101L, "lead@iith.ac.in", GlobalRole.LEAD);
     }
 
     private AdminUserRequest request(String email, GlobalRole role, boolean active,
@@ -106,7 +116,7 @@ class AdminUserServiceTest {
     @Test
     void createRejectsAnAddressSignInWouldRefuse() {
         assertThatThrownBy(() -> service.create(
-                request("someone@gmail.com", GlobalRole.MEMBER, true, List.of())))
+                request("someone@gmail.com", GlobalRole.MEMBER, true, List.of()), facultyActor()))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("@iith.ac.in");
         verify(users, never()).save(org.mockito.ArgumentMatchers.any(AppUser.class));
@@ -115,7 +125,7 @@ class AdminUserServiceTest {
     @Test
     void createRejectsALookalikeDomain() {
         assertThatThrownBy(() -> service.create(
-                request("someone@notiith.ac.in", GlobalRole.MEMBER, true, List.of())))
+                request("someone@notiith.ac.in", GlobalRole.MEMBER, true, List.of()), facultyActor()))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
@@ -125,7 +135,7 @@ class AdminUserServiceTest {
                 .thenReturn(Optional.of(existingUser(5L, "dup@iith.ac.in", GlobalRole.MEMBER)));
 
         assertThatThrownBy(() -> service.create(
-                request("dup@iith.ac.in", GlobalRole.MEMBER, true, List.of())))
+                request("dup@iith.ac.in", GlobalRole.MEMBER, true, List.of()), facultyActor()))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("already exists");
     }
@@ -180,5 +190,58 @@ class AdminUserServiceTest {
         assertThatThrownBy(() -> service.delete(3L, me))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("inactive");
+    }
+
+    @Test
+    void aLeadCannotChangeOrDemoteAFacultyAccount() {
+        AppUser faculty = existingUser(5L, "foc@iith.ac.in", GlobalRole.FACULTY_INCHARGE);
+        when(users.findById(5L)).thenReturn(Optional.of(faculty));
+
+        assertThatThrownBy(() -> service.update(5L,
+                request("foc@iith.ac.in", GlobalRole.MEMBER, true, List.of()), leadActor()))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class)
+                .hasMessageContaining("Faculty in-charge");
+        assertThatThrownBy(() -> service.update(5L,
+                request("foc@iith.ac.in", GlobalRole.FACULTY_INCHARGE, false, List.of()), leadActor()))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+        verify(memberships, never()).deleteAllForUser(5L);
+    }
+
+    @Test
+    void aLeadCannotDeleteAFacultyAccount() {
+        AppUser faculty = existingUser(5L, "foc@iith.ac.in", GlobalRole.FACULTY_INCHARGE);
+        when(users.findById(5L)).thenReturn(Optional.of(faculty));
+
+        assertThatThrownBy(() -> service.delete(5L, leadActor()))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+        verify(users, never()).delete(faculty);
+    }
+
+    @Test
+    void aLeadCannotMakeAnotherPersonFaculty() {
+        AppUser member = existingUser(6L, "m@iith.ac.in", GlobalRole.MEMBER);
+        when(users.findById(6L)).thenReturn(Optional.of(member));
+
+        assertThatThrownBy(() -> service.update(6L,
+                request("m@iith.ac.in", GlobalRole.FACULTY_INCHARGE, true, List.of()), leadActor()))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+        assertThatThrownBy(() -> service.create(
+                request("new@iith.ac.in", GlobalRole.FACULTY_INCHARGE, true, List.of()), leadActor()))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+        verify(users, never()).save(org.mockito.ArgumentMatchers.any(AppUser.class));
+    }
+
+    @Test
+    void aLeadCanStillManageAMemberAndAFacultyCanManageAFaculty() {
+        AppUser member = existingUser(6L, "m@iith.ac.in", GlobalRole.MEMBER);
+        AppUser faculty = existingUser(5L, "foc@iith.ac.in", GlobalRole.FACULTY_INCHARGE);
+        when(users.findById(6L)).thenReturn(Optional.of(member));
+        when(users.findById(5L)).thenReturn(Optional.of(faculty));
+
+        service.update(6L, request("m@iith.ac.in", GlobalRole.LEAD, true, List.of()), leadActor());
+        assertThat(member.getGlobalRole()).isEqualTo(GlobalRole.LEAD);
+
+        service.update(5L, request("foc@iith.ac.in", GlobalRole.FACULTY_INCHARGE, false, List.of()), facultyActor());
+        assertThat(faculty.isActive()).isFalse();
     }
 }

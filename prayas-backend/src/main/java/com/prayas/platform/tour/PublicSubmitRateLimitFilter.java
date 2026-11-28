@@ -29,11 +29,25 @@ public class PublicSubmitRateLimitFilter extends OncePerRequestFilter {
     private static final String PROTECTED_PATH = "/api/v1/public/tour-requests";
     private static final DateTimeFormatter RETRY_TIME_FORMAT = DateTimeFormatter.ofPattern("h:mm a");
 
+    /** Upper bound on remembered clients, so a flood of distinct addresses cannot exhaust memory. */
+    private static final int MAX_TRACKED_CLIENTS = 50_000;
+
     private final ConcurrentMap<String, Bucket> buckets = new ConcurrentHashMap<>();
     private final int limitPerHour;
+    private final boolean trustForwardedFor;
 
     public PublicSubmitRateLimitFilter(int limitPerHour) {
+        this(limitPerHour, false);
+    }
+
+    /**
+     * @param trustForwardedFor only true when the app sits behind a reverse proxy that
+     *        OVERWRITES X-Forwarded-For. Otherwise any caller could invent a new
+     *        "address" per request and never hit the limit.
+     */
+    public PublicSubmitRateLimitFilter(int limitPerHour, boolean trustForwardedFor) {
         this.limitPerHour = limitPerHour;
+        this.trustForwardedFor = trustForwardedFor;
     }
 
     @Override
@@ -43,6 +57,9 @@ public class PublicSubmitRateLimitFilter extends OncePerRequestFilter {
                 && PROTECTED_PATH.equals(request.getRequestURI());
 
         if (isProtectedPost) {
+            if (buckets.size() > MAX_TRACKED_CLIENTS) {
+                buckets.clear(); // crude but bounded; real addresses are limited, spoofed ones are not
+            }
             Bucket bucket = buckets.computeIfAbsent(clientIp(request), ip ->
                     Bucket.builder()
                             .addLimit(Bandwidth.simple(limitPerHour, Duration.ofHours(1)))
@@ -62,7 +79,14 @@ public class PublicSubmitRateLimitFilter extends OncePerRequestFilter {
     }
 
     private String clientIp(HttpServletRequest request) {
-        String forwarded = request.getHeader("X-Forwarded-For");
-        return forwarded != null ? forwarded.split(",")[0].trim() : request.getRemoteAddr();
+        if (trustForwardedFor) {
+            String forwarded = request.getHeader("X-Forwarded-For");
+            if (forwarded != null && !forwarded.isBlank()) {
+                // The LAST entry is the one our own proxy appended; earlier ones are client-supplied.
+                String[] parts = forwarded.split(",");
+                return parts[parts.length - 1].trim();
+            }
+        }
+        return request.getRemoteAddr();
     }
 }

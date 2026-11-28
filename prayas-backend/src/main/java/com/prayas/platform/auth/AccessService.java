@@ -81,6 +81,23 @@ public class AccessService {
         return user != null && user.isLeadOrFaculty();
     }
 
+    /**
+     * Issuing a school a fresh tracking link (the old link stops working, and whoever holds the
+     * new one can act as the school): Lead, Faculty In-charge, or a Campus Tour domain head or
+     * coordinator. Volunteers and other domains' staff cannot.
+     */
+    public boolean canIssueTrackingLink() {
+        AppUser user = currentUser();
+        if (user == null) {
+            return false;
+        }
+        if (user.isLeadOrFaculty()) {
+            return true;
+        }
+        return hasDomainRole(user, CAMPUS_TOUR, DomainRole.HEAD)
+                || hasDomainRole(user, CAMPUS_TOUR, DomainRole.COORDINATOR);
+    }
+
     /** Lead, Faculty In-charge, or a Campus Tour domain HEAD may decide a tour request. */
     public boolean canDecide(Long programmeId) {
         return canDecideTours();
@@ -155,6 +172,22 @@ public class AccessService {
         }
         return membershipRepository.findByUserId(user.getId()).stream()
                 .anyMatch(m -> m.getDomainRole() == DomainRole.HEAD || m.getDomainRole() == DomainRole.COORDINATOR);
+    }
+
+    /**
+     * Reading one domain's requirements: Lead, Faculty In-charge, or anyone who
+     * belongs to that domain (head, coordinator or volunteer).
+     */
+    public boolean canViewDomain(Long domainId) {
+        AppUser user = currentUser();
+        if (user == null || domainId == null) {
+            return false;
+        }
+        if (user.isLeadOrFaculty()) {
+            return true;
+        }
+        return membershipRepository.findByUserId(user.getId()).stream()
+                .anyMatch(m -> m.getDomain().getId().equals(domainId));
     }
 
     private boolean hasDomainRole(AppUser user, String domainCode, DomainRole role) {

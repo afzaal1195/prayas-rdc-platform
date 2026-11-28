@@ -1,4 +1,7 @@
 spring:
+  datasource:
+    # Local-only convenience default, matching the README's CREATE USER line.
+    password: ${DB_PASSWORD:changeme}
   jpa:
     show-sql: true
 
