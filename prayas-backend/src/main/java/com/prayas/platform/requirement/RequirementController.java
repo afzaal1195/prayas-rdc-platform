@@ -6,6 +6,7 @@ import com.prayas.platform.user.AppUser;
 import jakarta.validation.Valid;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -37,6 +38,9 @@ public class RequirementController {
         return requirements.stream().map(RequirementView::from).toList();
     }
 
+    // Transactional: with open-in-view off, the requirement's lazy domain can only be
+    // read, and the status change only saved, while a transaction is open.
+    @Transactional
     @PatchMapping("/{id}")
     public RequirementView update(@PathVariable Long id,
                                    @Valid @RequestBody RequirementUpdate update,

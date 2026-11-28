@@ -25,7 +25,7 @@ import org.springframework.security.oauth2.core.user.OAuth2User;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.security.web.context.SecurityContextHolderFilter;
-import org.springframework.security.web.util.matcher.AntPathRequestMatcher;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.web.authentication.logout.HttpStatusReturningLogoutSuccessHandler;
 import org.springframework.security.web.authentication.www.BasicAuthenticationFilter;
@@ -37,7 +37,6 @@ import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 import java.util.List;
-import java.util.function.Supplier;
 
 /**
  * Two audiences, two trust levels:
@@ -100,7 +99,7 @@ public class SecurityConfig {
                 .anyRequest().authenticated())
             .exceptionHandling(ex -> ex
                     .defaultAuthenticationEntryPointFor(
-                            apiUnauthorizedEntryPoint(), new AntPathRequestMatcher("/api/v1/**"))
+                            apiUnauthorizedEntryPoint(), PathPatternRequestMatcher.withDefaults().matcher("/api/v1/**"))
                     .accessDeniedHandler(jsonAccessDeniedHandler()))
             .oauth2Login(oauth2 -> oauth2
                 .authorizationEndpoint(endpoint -> endpoint
@@ -132,7 +131,7 @@ public class SecurityConfig {
 
     /** True only for a signed-in Google user whose email has an ACTIVE app_user row. */
     private AuthorizationManager<RequestAuthorizationContext> activeStaffOnly() {
-        return (Supplier<Authentication> authentication, RequestAuthorizationContext context) -> {
+        return (authentication, context) -> {
             Authentication auth = authentication.get();
             boolean allowed = false;
             if (auth != null && auth.isAuthenticated() && auth.getPrincipal() instanceof OAuth2User user) {

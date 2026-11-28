@@ -9,8 +9,12 @@ server:
         secure: true        # session cookie only over HTTPS
         http-only: true
         same-site: lax      # not sent on cross-site POSTs
-  # Only correct when a reverse proxy in front terminates TLS and sets X-Forwarded-* itself.
-  forward-headers-strategy: native
+  request:
+    header:
+      forwarded:
+        # Spring Boot 4.2 name for the old "forward-headers-strategy: native".
+        # Only correct when a reverse proxy in front terminates TLS and sets X-Forwarded-* itself.
+        strategy: web-server
   error:
     include-message: never
     include-stacktrace: never
