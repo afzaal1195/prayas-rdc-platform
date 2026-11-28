@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import HCaptcha from '@hcaptcha/react-hcaptcha';
 import { StepTracker } from '../components/StepTracker';
 import { SchoolStep } from '../components/steps/SchoolStep';
 import { VisitDetailsStep } from '../components/steps/VisitDetailsStep';
@@ -15,6 +16,10 @@ import '../styles/form.css';
 
 const STEPS = ['School & Contact', 'Visit Details', 'Venues', 'Logistics', 'Review'];
 
+// Public hCaptcha site key (safe to ship in the page; the SECRET key lives only on the server).
+// Empty in local dev, where the backend's no-op verifier accepts a placeholder instead.
+const HCAPTCHA_SITE_KEY: string = import.meta.env.VITE_HCAPTCHA_SITE_KEY ?? '';
+
 export function RequestTourPage() {
   const [step, setStep] = useState(0);
   const [form, setForm] = useState<FormState>(emptyFormState);
@@ -27,6 +32,11 @@ export function RequestTourPage() {
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [result, setResult] = useState<TourRequestCreated | null>(null);
+
+  // hCaptcha tokens are single-use and expire, so keep the current one and reset the widget
+  // after every submit attempt.
+  const [captchaToken, setCaptchaToken] = useState('');
+  const captchaRef = useRef<HCaptcha>(null);
 
   useEffect(() => {
     fetchVenues()
@@ -51,22 +61,28 @@ export function RequestTourPage() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-   const handleSubmit = async () => {
-    // TODO: replace with a real hCaptcha widget token before this leaves
-    // local dev -- the backend's NoOpCaptchaVerifier (@Profile("local"))
-    // accepts any non-blank string, real HCaptchaVerifier will not.
-    const captchaToken = 'local-dev-placeholder';
+  const handleSubmit = async () => {
+    // With a site key configured, the visitor must pass the hCaptcha widget first. Without one
+    // (local dev) the backend's NoOpCaptchaVerifier accepts any non-blank string.
+    if (HCAPTCHA_SITE_KEY && !captchaToken) {
+      setSubmitError('Please complete the "I am human" check before sending.');
+      return;
+    }
+    const token = HCAPTCHA_SITE_KEY ? captchaToken : 'local-dev-placeholder';
 
     setSubmitting(true);
     setSubmitError(null);
     try {
-      const created = await submitTourRequest(toPayload(form, captchaToken));
+      const created = await submitTourRequest(toPayload(form, token));
       setResult(created);
     } catch (err) {
       setSubmitError(extractErrorMessage(err));
       window.scrollTo({ top: 0, behavior: 'smooth' }); // the message sits at the top of the form
       console.error(err);
     } finally {
+      // The token is now used up (or rejected), so the visitor needs a fresh one to retry.
+      captchaRef.current?.resetCaptcha();
+      setCaptchaToken('');
       setSubmitting(false);
     }
   };
@@ -111,6 +127,18 @@ export function RequestTourPage() {
               )}
               {step === 3 && <LogisticsStep form={form} errors={errors} onChange={onChange} />}
               {step === 4 && <ReviewStep form={form} venues={venues} />}
+
+              {step === STEPS.length - 1 && HCAPTCHA_SITE_KEY && (
+                <div className="captcha-box">
+                  <HCaptcha
+                    ref={captchaRef}
+                    sitekey={HCAPTCHA_SITE_KEY}
+                    onVerify={setCaptchaToken}
+                    onExpire={() => setCaptchaToken('')}
+                    onError={() => setCaptchaToken('')}
+                  />
+                </div>
+              )}
 
               <div className="button-row">
                 {step > 0 ? (

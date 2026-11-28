@@ -6,16 +6,19 @@ import type { Plugin } from 'vite'
 // Content-Security-Policy for the BUILT app (not `npm run dev`, whose hot-reload needs inline
 // scripts). It is a <meta> tag so it works on any static host; a host that can send real
 // headers should send the same policy plus `frame-ancestors 'none'`, which a <meta> tag cannot do.
-// If the CAPTCHA widget (hCaptcha) is added later, allow https://hcaptcha.com and
-// https://*.hcaptcha.com in script-src, frame-src, style-src and connect-src.
-function cspPlugin(apiBase: string): Plugin {
+// When an hCaptcha site key is configured, hCaptcha's own domains are allowed in script-src,
+// frame-src, style-src and connect-src (hCaptcha's documented requirement). Without a key
+// (local dev) the policy stays as strict as before.
+function cspPlugin(apiBase: string, captcha: boolean): Plugin {
+  const hc = captcha ? ' https://hcaptcha.com https://*.hcaptcha.com' : '';
   const policy = [
     "default-src 'self'",
-    "script-src 'self'",
-    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+    `script-src 'self'${hc}`,
+    `style-src 'self' 'unsafe-inline' https://fonts.googleapis.com${hc}`,
     "font-src 'self' https://fonts.gstatic.com",
     "img-src 'self' data:",
-    `connect-src 'self' ${apiBase}`.trim(),
+    `connect-src 'self' ${apiBase}${hc}`.trim(),
+    ...(captcha ? [`frame-src${hc}`] : []),
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",
@@ -50,7 +53,7 @@ export default defineConfig(({ mode }) => {
   return {
   plugins: [
     react(),
-    cspPlugin(env.VITE_API_BASE_URL ?? ''),
+    cspPlugin(env.VITE_API_BASE_URL ?? '', Boolean(env.VITE_HCAPTCHA_SITE_KEY)),
     VitePWA({
       // Updates the cached app silently in the background on the next
       // visit, rather than interrupting the person with a "reload?"
