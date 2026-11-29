@@ -98,4 +98,36 @@
       </plugin>
     </plugins>
   </build>
+
+  <profiles>
+    <!-- Opt-in vulnerability scan of the Java libraries: mvn -Powasp verify -DskipTests
+         Needs a free NVD API key in the NVD_API_KEY environment variable (never in this file).
+         Report: target/dependency-check-report.html (and .json). Not part of normal builds. -->
+    <profile>
+      <id>owasp</id>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.owasp</groupId>
+            <artifactId>dependency-check-maven</artifactId>
+            <version>13.0.0</version>
+            <configuration>
+              <nvdApiKey>${env.NVD_API_KEY}</nvdApiKey>
+              <formats>
+                <format>HTML</format>
+                <format>JSON</format>
+              </formats>
+            </configuration>
+            <executions>
+              <execution>
+                <goals>
+                  <goal>check</goal>
+                </goals>
+              </execution>
+            </executions>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+  </profiles>
 </project>

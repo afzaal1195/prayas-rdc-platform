@@ -4,7 +4,7 @@ An operations platform for PRAYAS, Rural Development Centre (RDC), IIT Hyderabad
 
 Today a visit is arranged over calls, messages and spreadsheets. This platform gives schools one place to request and manage a visit, and gives PRAYAS staff one place to review requests, enforce capacity rules and hand work to the right domain.
 
-**Status:** Phases 1 and 2 are complete and running locally: requests, approvals, teams, tasks, itineraries and readiness tracking. The project is not deployed yet. See [Roadmap](#roadmap) for what is still to come.
+**Status:** Phases 1 and 2 are complete and running locally: requests, approvals, teams, tasks, itineraries and readiness tracking. A security review has been done and its fixes are in. The project is not deployed yet. See [Roadmap](#roadmap) for what is still to come.
 
 ## Screenshots
 
@@ -110,7 +110,8 @@ A five-step request form that needs no login:
 
 - Venue management: type, capacity, whether a visit needs approval, and who approves it.
 - A directory of approval contacts (department heads, hostel office, mess in-charge).
-- Staff and role management, with guards so an admin cannot lock themselves out.
+- Staff and role management, with guards so an admin cannot lock themselves out. Only a Faculty in-charge can create, change, deactivate or delete a Faculty in-charge account.
+- An audit log of every change to staff, venues and approval contacts, as well as tour decisions and approvals.
 
 ## Engineering highlights
 
@@ -134,13 +135,15 @@ A five-step request form that needs no login:
 
 **A chain of command with the rules in one place.** Who may put whom on a domain's team for a tour is decided by one method in `DomainTeamService`, and the same method decides what the Teams page offers each person: someone who can't assign gets no buttons and no names to pick from, while the server refuses the request anyway if they try. A coordinator can only add volunteers to a tour they were themselves put on, and a head or coordinator can only choose people who belong to their own domain. A unit test covers each rule in both directions.
 
+**Hardened after a security review.** Staff sign-in needs an institute email that Google reports as verified and as belonging to the institute's Google Workspace, plus an active account in the app; lookalike domains such as `notiith.ac.in` are refused. CSRF protection is on for every staff request (the token travels in a cookie and a header), and only the anonymous public form is exempt. In production the app runs as a restricted database login that can add to the audit trail but never edit or delete it, while migrations run as the table owner. The rate limiter ignores a client-supplied `X-Forwarded-For` header unless it is told that a trusted proxy sets it, and its memory use is bounded. API responses carry a strict Content-Security-Policy, the built frontend ships its own, tracking links are never sent on as a `Referer`, the production session cookie is `Secure`, `HttpOnly` and `SameSite=Lax`, error details and API docs are switched off in production, and there is no default database password outside the `local` profile. The `local` profile (no CAPTCHA, and a "Test as" user switcher) refuses to start alongside a production profile or any address other than this machine. The public form uses hCaptcha, and the dependencies can be scanned with OWASP Dependency-Check and `npm audit` (see [Security checks](#security-checks)).
+
 ## Tech stack
 
 | Layer | Technology |
 | --- | --- |
-| Backend | Java 21, Spring Boot 3, Spring Security (OAuth2 login), Spring Data JPA |
+| Backend | Java 21, Spring Boot 4, Spring Security (OAuth2 login), Spring Data JPA |
 | Database | PostgreSQL 15, Flyway |
-| Frontend | React, TypeScript, Vite, React Router, Axios |
+| Frontend | React, TypeScript, Vite, React Router, Axios, hCaptcha |
 | App install | vite-plugin-pwa (Workbox service worker) |
 | Testing | JUnit and Mockito unit tests for the business rules, plus integration tests against a real PostgreSQL database |
 
@@ -182,6 +185,11 @@ Then run the app with `DB_USER=prayas_app`, `DB_PASSWORD=<that password>`, `SPRI
 | `DB_PASSWORD` | Database password. Defaults to `changeme` only under the `local` profile; with any other profile (and for `mvn test`) it must be set, e.g. `$env:DB_PASSWORD = "changeme"` in PowerShell. |
 | `GOOGLE_CLIENT_ID` | Google OAuth client ID, needed for staff sign-in. |
 | `GOOGLE_CLIENT_SECRET` | Google OAuth client secret. |
+| `HCAPTCHA_SECRET` | hCaptcha secret key, used by the server to check the public form. Needed in production; the `local` profile skips the check. |
+| `FRONTEND_ORIGIN` | The address the browser uses for the app, such as `https://example.org`. Defaults to `http://localhost:5173`. Required in production. |
+| `SPRING_PROFILES_ACTIVE` | `local` for development (no CAPTCHA, "Test as" switcher), `prod` for a deployment. Never both. |
+| `VITE_HCAPTCHA_SITE_KEY` | hCaptcha public site key, set in the frontend (`prayas-frontend/.env.local`) before building. Leave unset for local development. |
+| `VITE_API_BASE_URL` | Backend address for the frontend (`prayas-frontend/.env.local`). Defaults to `http://localhost:8080`. |
 
 Create the Google OAuth client as a web application with the redirect URI `http://localhost:8080/login/oauth2/code/google`.
 
@@ -221,12 +229,29 @@ Staff sign-in works only for accounts that exist in the `app_user` table. Create
 
 ### Running the tests
 
-The tests use a separate database named `prayas_test`, created the same way as `prayas`.
+The tests use a separate database named `prayas_test`, created the same way as `prayas`. Set the database password first, because there is no default outside the `local` profile:
 
 ```
+$env:DB_PASSWORD = "changeme"   # PowerShell
 cd prayas-backend
 mvn test
 ```
+
+### Security checks
+
+These are not part of the normal build:
+
+```
+# Java libraries. Needs a free NVD API key in the NVD_API_KEY environment variable (never in a file).
+cd prayas-backend
+mvn -Powasp verify -DskipTests
+
+# JavaScript libraries
+cd prayas-frontend
+npm audit
+```
+
+The Java report is written to `prayas-backend/target/dependency-check-report.html`.
 
 ## Roadmap
 
@@ -236,8 +261,8 @@ Planned next: photo check-ins by volunteers during a tour, uploading proof as a 
 
 These are open items to close before deployment:
 
-- The CAPTCHA widget is not wired into the public form yet; the local profile uses a stub verifier.
-- Lead and Faculty in-charge currently have identical access.
+- The CAPTCHA works only with hCaptcha keys, which a real deployment must supply. The local profile skips it.
+- Lead and Faculty in-charge have the same access, except that only a Faculty in-charge can manage Faculty in-charge accounts.
 - Tours approved before the approval steps existed have none. Only tours approved from now on get venue and lunch steps.
 - The two lunch steps (hostel office, then mess in-charge) have no contact preset; only venue steps start with the venue's approver from the authority directory.
 - Nothing marks a tour as completed yet. Shifts for tours whose date has passed show under "Finished" on My tours, and assigning people to a past tour is refused, but the request itself stays Approved.

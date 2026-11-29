@@ -15,3 +15,9 @@ dist/
 /Images/
 /Testing & Errors/
 /prayas-project-progress-log*.md
+
+
+/OWASP API key.txt
+/security-review/
+# the template for frontend settings is safe to commit (placeholders only)
+!.env.example
