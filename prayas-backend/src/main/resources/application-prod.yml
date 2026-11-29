@@ -1,6 +1,12 @@
 # Used with: SPRING_PROFILES_ACTIVE=prod   (never together with "local")
-# Required environment variables: DB_PASSWORD, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET,
+# Required environment variables: DB_USER, DB_PASSWORD, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET,
 # HCAPTCHA_SECRET, FRONTEND_ORIGIN (https://...).
+#
+# Two database logins (see prayas-backend/db/create-app-role.sql):
+#   - the app runs as the restricted login: DB_USER=prayas_app, DB_PASSWORD=...  (it can only ADD
+#     to audit_log, never edit or delete it);
+#   - Flyway migrations run as the table OWNER: SPRING_FLYWAY_USER=prayas, SPRING_FLYWAY_PASSWORD=...
+# Do not run production with the owner login as DB_USER.
 
 server:
   servlet:

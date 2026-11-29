@@ -167,6 +167,14 @@ GRANT ALL PRIVILEGES ON DATABASE prayas TO prayas;
 GRANT ALL ON SCHEMA public TO prayas;
 ```
 
+`prayas` owns the tables and is the login Flyway uses. For a real deployment, also create the restricted login the running app should use, so a stolen app password cannot rewrite the audit trail:
+
+```
+psql -h localhost -U postgres -d prayas -v app_pw='choose-a-strong-password' -f prayas-backend/db/create-app-role.sql
+```
+
+Then run the app with `DB_USER=prayas_app`, `DB_PASSWORD=<that password>`, `SPRING_FLYWAY_USER=prayas` and `SPRING_FLYWAY_PASSWORD=<owner password>`. Locally you can skip this and keep using `prayas` for everything.
+
 ### 2. Set environment variables
 
 | Variable | Purpose |
